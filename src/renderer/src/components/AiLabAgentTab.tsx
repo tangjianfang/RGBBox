@@ -3,7 +3,7 @@ import { Bot, CheckCheck, FolderOpen, History, Pencil, Play, Plus, Send, ShieldC
 import { useI18n } from '../i18n'
 import { showConfirm } from '../domain/appDialog'
 import { MarkdownView } from '../ai8/markdown'
-import { groupModelsByProvider, matchCurated } from '../ai8/localStore'
+import { ai8ChatDefault, groupModelsByProvider, matchCurated } from '../ai8/localStore'
 import { Ai8Client, readStoredToken, type Ai8Model } from '../../../shared/ai8Client'
 import type { AgentApprovalRequest, AgentEvent, AgentMode, AgentSessionMeta, AiProfile } from '../../../shared/types'
 import { useTemplateRetry } from '../hooks/useTemplateRetry'
@@ -226,7 +226,11 @@ export function AiLabAgentTab(): JSX.Element {
     enabled: activeProfile?.baseUrl.startsWith('ai8://') === true,
     fetcher: () => new Ai8Client({ token: '' })
       .getChatTemplate()
-      .then((tmpl) => (tmpl.models ?? []).filter((m) => m.attr?.modelType === 'chat')),
+      .then((tmpl) => {
+        // R338: remember the site's own default so 旗舰 always offers it (shared with the AI8 tab)
+        ai8ChatDefault.defModel = typeof tmpl.defModel === 'string' ? tmpl.defModel : ''
+        return (tmpl.models ?? []).filter((m) => m.attr?.modelType === 'chat')
+      }),
   })
   const ai8Models = ai8Tmpl.value ?? []
   const ai8ModelError = ai8Tmpl.failed

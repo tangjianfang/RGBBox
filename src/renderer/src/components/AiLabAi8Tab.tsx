@@ -3,7 +3,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useI18n } from '../i18n'
 import { MarkdownView, ThinkPanel, copyRichText, markdownToHtml, splitThinkBlocks, stripThink } from '../ai8/markdown'
 import { AI8_VIDEO_PROVIDERS, Ai8Client, Ai8Error, isDrawDone, isDrawLimitError, parseDrawImages, parseDrawTemplate, parseVideoTemplate, readStoredToken, writeStoredToken, type Ai8DrawModelGroup, type Ai8Model, type Ai8VideoProvider } from '../../../shared/ai8Client'
-import { cleanGeneratedTitle, groupModelsByProvider, matchCurated, pushInputHistory, readActiveId, readInputHistory, readPrefs, readSessions, titleFromContent, writeActiveId, writePrefs, writeSessions, type Ai8Prefs, type Ai8Session, type Ai8Turn } from '../ai8/localStore'
+import { ai8ChatDefault, cleanGeneratedTitle, groupModelsByProvider, matchCurated, pushInputHistory, readActiveId, readInputHistory, readPrefs, readSessions, titleFromContent, writeActiveId, writePrefs, writeSessions, type Ai8Prefs, type Ai8Session, type Ai8Turn } from '../ai8/localStore'
 import { extractPromptFromMd, naturalCompare } from '../ai8/mdPrompt'
 import { useTemplateRetry } from '../hooks/useTemplateRetry'
 
@@ -163,7 +163,11 @@ export function AiLabAi8Tab(): JSX.Element {
     cache: chatTmplBox,
     fetcher: () => new Ai8Client({ token: '' })
       .getChatTemplate()
-      .then((tmpl) => (tmpl.models ?? []).filter((m) => m.attr?.modelType === 'chat')),
+      .then((tmpl) => {
+        // R338: remember the site's own default so 旗舰 always offers it
+        ai8ChatDefault.defModel = typeof tmpl.defModel === 'string' ? tmpl.defModel : ''
+        return (tmpl.models ?? []).filter((m) => m.attr?.modelType === 'chat')
+      }),
   })
   const models = chatTmpl.value ?? []
   const modelsError = chatTmpl.failed ? 'network' : ''

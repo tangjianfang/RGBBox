@@ -159,26 +159,66 @@ export function pushInputHistory(entry: string): string[] {
 
 /** R113.1: group models per provider, newest `perProvider` entries each.
  *  The API order is NOT newest-first — rank by version tokens parsed from the
- *  label ("Gpt 5.4 Nano" → [5,4]); same version pushes nano/mini/lite last. */
+ *  label ("Gpt 5.4 Nano" → [5,4]); same version pushes lesser tiers last
+ *  (R338: word-boundary hints, then the later template entry wins). */
 export interface Ai8ProviderGroup {
   provider: string
   models: { label: string; value: string; integral?: string }[]
 }
 
-const SMALL_MODEL_HINTS = ['nano', 'mini', 'lite', 'small', 'tiny']
+/** R338: one entry of the live chat template, as far as ranking goes. */
+interface RankableModel {
+  label: string
+  value: string
+  attr?: { providerKey?: string; integral?: string }
+}
 
+/** R338: within one version, the plain model sorts before its lesser tiers. Matched on
+ *  word boundaries — R113's substring test made "Gemini" hit `mini`. */
+const LOWER_TIER_HINTS = ['nano', 'mini', 'lite', 'small', 'tiny', 'flash', 'fast', 'sonnet', 'haiku', 'low', 'medium', 'high', 'xhigh', 'minimal']
+
+/** `true` when a whole word of `label` is one of `hints` ("Gpt-5-Nano" → nano; "Gemini" → not mini). */
+function hasWord(label: string, hints: string[]): boolean {
+  const words = ' ' + label.toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' '
+  return hints.some((hint) => words.includes(` ${hint} `))
+}
+
+/** R338: the model's version as comparable tokens — [] when the label carries none.
+ *  The R113 parser only knew dotted "5.4" versions, so every undotted flagship
+ *  ("Gpt-6-luna", "Claude Opus 5-5", "Gemini 4 Argon", "Kimi-k3") ranked as [0] and
+ *  fell off the per-provider cap. Each rule is pinned by a real upstream label:
+ *   - a standalone `v` before digits is a prefix ("Deepseek V4" → [4]); `vl3.5`
+ *     (vision-language) is not a version;
+ *   - dates, date-stamped snapshots and ids are dropped first (4+ digit runs), so
+ *     "Gpt-4o-2024-11-20" → [] and "Gpt-5.4-2026-03-05-Vip" → [5,4];
+ *   - a component is 1–2 digits not followed by a letter/digit (128k / 49b / 4o are
+ *     not versions); digits MAY follow a letter ("Qwen3", "Kimi K3", "Baichuan4");
+ *   - components joined by a single `.` `-` `_` or space form one version, and the
+ *     FIRST one in the label is the model's version. */
 function versionTokens(label: string): number[] {
-  const matches = label.toLowerCase().match(/\d+(?:\.\d+)+/g) ?? []
-  const parsed = matches.map((m) => m.split('.').map(Number))
-  parsed.sort((a, b) => {
-    const len = Math.max(a.length, b.length)
-    for (let i = 0; i < len; i++) {
-      const d = (b[i] ?? 0) - (a[i] ?? 0)
-      if (d !== 0) return d
+  const text = label
+    .toLowerCase()
+    .replace(/(^|[^a-z0-9])v(?=\d)/g, '$1')
+    .replace(/vl\d+(?:\.\d+)*/g, 'vlx')
+    .replace(/\d{4}[-_. ]?\d{1,2}[-_. ]?\d{1,2}(?!\d)/g, ' ')
+    .replace(/\d{4,}/g, ' ')
+  const component = /(^|[^0-9])(\d{1,2})(?![0-9a-z])/g
+  let first: number[] | null = null
+  let current: number[] | null = null
+  let lastEnd = -2
+  for (let match = component.exec(text); match !== null; match = component.exec(text)) {
+    const gap = text.slice(Math.max(lastEnd, 0), match.index + match[1].length)
+    const joined = lastEnd >= 0 && /^[.\-_ ]+$/.test(gap)
+    if (current === null || !joined) {
+      // a second, separate number is not the version — stop at the first run
+      if (first !== null) break
+      current = []
     }
-    return 0
-  })
-  return parsed[0] ?? [0]
+    current.push(Number(match[2]))
+    lastEnd = component.lastIndex
+    if (first === null) first = current
+  }
+  return first ?? []
 }
 
 function cmpVersionDesc(a: number[], b: number[]): number {
@@ -190,28 +230,36 @@ function cmpVersionDesc(a: number[], b: number[]): number {
   return 0
 }
 
-export function groupModelsByProvider(models: { label: string; value: string; attr?: { providerKey?: string; integral?: string } }[], perProvider = 6): Ai8ProviderGroup[] {
+/** R338: newest first — version desc, then lesser tiers last, then the LATER template
+ *  entry (upstream appends new models at the tail of each provider block). */
+function rankNewestFirst<T extends RankableModel>(models: T[]): T[] {
+  return models
+    .map((model, index) => ({ model, index, version: versionTokens(model.label) }))
+    .sort((a, b) =>
+      cmpVersionDesc(a.version, b.version)
+      || Number(hasWord(a.model.label, LOWER_TIER_HINTS)) - Number(hasWord(b.model.label, LOWER_TIER_HINTS))
+      || b.index - a.index)
+    .map((entry) => entry.model)
+}
+
+export function groupModelsByProvider(models: RankableModel[], perProvider = 6): Ai8ProviderGroup[] {
   const order: string[] = []
-  const byProvider = new Map<string, { label: string; value: string; integral?: string }[]>()
+  const byProvider = new Map<string, RankableModel[]>()
   for (const model of models) {
     const provider = model.attr?.providerKey || 'other'
-    if (!byProvider.has(provider)) {
-      byProvider.set(provider, [])
+    const bucket = byProvider.get(provider)
+    if (bucket) bucket.push(model)
+    else {
+      byProvider.set(provider, [model])
       order.push(provider)
     }
-    byProvider.get(provider)?.push({ label: model.label, value: model.value, integral: model.attr?.integral })
   }
-  return order.map((provider) => {
-    const bucket = byProvider.get(provider) as Ai8ProviderGroup['models']
-    bucket.sort((a, b) => {
-      const v = cmpVersionDesc(versionTokens(a.label), versionTokens(b.label))
-      if (v !== 0) return v
-      const pa = SMALL_MODEL_HINTS.some((hint) => a.label.toLowerCase().includes(hint)) ? 1 : 0
-      const pb = SMALL_MODEL_HINTS.some((hint) => b.label.toLowerCase().includes(hint)) ? 1 : 0
-      return pa - pb
-    })
-    return { provider, models: bucket.slice(0, perProvider) }
-  })
+  return order.map((provider) => ({
+    provider,
+    models: rankNewestFirst(byProvider.get(provider) as RankableModel[])
+      .slice(0, perProvider)
+      .map(({ label, value, attr }) => ({ label, value, integral: attr?.integral })),
+  }))
 }
 
 /** ChatGPT-style title: first user message, truncated. */
@@ -239,31 +287,88 @@ export function cleanGeneratedTitle(raw: string): string {
   return line.slice(0, 24)
 }
 
-// ── R115.2: curated recommendation groups (实现方案.md §一) — matched against
-// live tmpl data by value substring; entries that no longer exist are hidden.
+// ── R115.2 introduced the curated recommendation groups as a HARDCODED roster matched
+// against live tmpl data. R338: that roster had gone stale (「🏆旗舰 · 最新最强」 still
+// led with Gpt-6-astra while the site defaulted to Gpt-6-luna) — the groups are now
+// DERIVED from the live list on every call, so upstream releases show up on their own.
 
-export interface CuratedGroup {
-  id: string
-  models: string[]  // value 子串（如 'gpt-6-astra-vip'）
+/** R338: the site's own default chat model (`chat/tmpl.defModel`), recorded by whichever
+ *  tab fetched the template; matchCurated pins it into 旗舰. */
+export const ai8ChatDefault = { defModel: '' }
+
+/** R338: mainstream providers whose newest model leads 旗舰 / 快速, in display order. */
+const CURATED_PROVIDERS = ['openai_chat', 'claude_chat', 'gemini_chat', 'x_chat', 'deepseek_chat', 'moonshot_chat', 'zhipu_chat']
+
+/** The lesser tiers that make a model a "quick" pick for ⚡快速. */
+const QUICK_TIER_HINTS = ['mini', 'flash', 'fast', 'lite', 'nano', 'sonnet', 'haiku']
+
+/** Not general chat models — never a curated pick (image / web-search / safety / utility). */
+const UTILITY_LABEL = /绘图|联网|search|image|safety|guard|pii|translate|calibration/i
+
+/** A date-stamped snapshot ("Gpt-5-Nano-2025-08-07") — the plain name is the one to recommend. */
+const DATED_SNAPSHOT = /\d{4}[-_. ]?\d{1,2}[-_. ]?\d{1,2}(?!\d)/
+
+/** `attr.integral` ("1004积分" / "免费") → credits: 0 for free, null when absent/unreadable. */
+function creditsOf(model: RankableModel): number | null {
+  const raw = model.attr?.integral
+  if (raw === undefined || raw === '') return null
+  if (/free|免费/i.test(raw)) return 0
+  const credits = Number.parseInt(raw.replace(/[^\d]/g, ''), 10)
+  return Number.isNaN(credits) ? null : credits
 }
 
-export const CURATED_GROUPS: CuratedGroup[] = [
-  { id: 'flagship', models: ['gpt-6-astra-vip', 'gpt-5.5-vip', 'claude-opus-5-vip', 'gemini-3.1-pro', 'grok-4.5', 'kimi-k3', 'glm-5.2', 'deepseek-v4-pro'] },
-  { id: 'fast', models: ['gpt-5.4-mini', 'claude-sonnet-4-6-vip', 'gemini-3.7-flash', 'grok-4.3-fast', 'deepseek-v4-flash', 'kimi-k2-250905'] },
-  { id: 'free', models: ['qwen3-max-preview', 'qwen3-vl-flash', 'gemma-4-31b-it', 'ERNIE-4.0-8K'] },
-  { id: 'budget', models: ['ouyi_chat::ouyi-chat', 'gpt-5-nano', 'deepseek-v3.2'] },
-]
+/** The newest model of `ranked` (newest-first) that satisfies `pick`; when several share
+ *  the leading version the priciest tier wins (Gemini 4 Carbon over its siblings). */
+function newestPick(ranked: RankableModel[], pick: (model: RankableModel) => boolean): RankableModel | null {
+  const candidates = ranked.filter(pick)
+  const lead = candidates[0]
+  if (lead === undefined) return null
+  const leadVersion = versionTokens(lead.label)
+  return candidates
+    .filter((model) => cmpVersionDesc(versionTokens(model.label), leadVersion) === 0)
+    .sort((a, b) => (creditsOf(b) ?? -1) - (creditsOf(a) ?? -1))[0]
+}
 
-/** Match curated substrings against live models; unmatched entries dropped. */
-export function matchCurated(models: { label: string; value: string }[]): Record<string, { label: string; value: string }[]> {
-  const out: Record<string, { label: string; value: string }[]> = {}
-  for (const group of CURATED_GROUPS) {
-    const hits: { label: string; value: string }[] = []
-    for (const fragment of group.models) {
-      const found = models.find((m) => m.value.toLowerCase().includes(fragment.toLowerCase()))
-      if (found) hits.push(found)
-    }
-    if (hits.length > 0) out[group.id] = hits
+export type CuratedGroups = Record<string, { label: string; value: string }[]>
+
+/** R338: derive the four recommendation groups from the live list.
+ *  旗舰 = each mainstream provider's newest full model + the site default;
+ *  快速 = each one's newest mini/flash/fast-tier model; 免费 = zero credits;
+ *  白菜价 = the 5 cheapest. Group ids and the shape are unchanged (both pickers and
+ *  the i18n labels keep working); an empty group is omitted. */
+export function matchCurated(models: RankableModel[], defModel: string = ai8ChatDefault.defModel): CuratedGroups {
+  const out: CuratedGroups = {}
+  const byProvider = new Map<string, RankableModel[]>()
+  for (const model of models) {
+    const provider = model.attr?.providerKey || 'other'
+    const bucket = byProvider.get(provider)
+    if (bucket) bucket.push(model)
+    else byProvider.set(provider, [model])
   }
+  const recommendable = (model: RankableModel): boolean => !UTILITY_LABEL.test(model.label) && !DATED_SNAPSHOT.test(model.label)
+  const perProvider = (quick: boolean): RankableModel[] => CURATED_PROVIDERS
+    .map((provider) => newestPick(rankNewestFirst(byProvider.get(provider) ?? []), (model) =>
+      recommendable(model) && hasWord(model.label, QUICK_TIER_HINTS) === quick))
+    .filter((model): model is RankableModel => model !== null)
+
+  const flagship = perProvider(false)
+  const siteDefault = defModel === '' ? undefined : models.find((model) => model.value === defModel)
+  if (siteDefault !== undefined && !flagship.some((model) => model.value === siteDefault.value)) flagship.push(siteDefault)
+  if (flagship.length > 0) out.flagship = flagship
+
+  const fast = perProvider(true)
+  if (fast.length > 0) out.fast = fast
+
+  const free = models.filter((model) => creditsOf(model) === 0)
+  if (free.length > 0) out.free = free
+
+  const budget = models
+    .filter((model) => recommendable(model))
+    .map((model) => ({ model, credits: creditsOf(model) }))
+    .filter((entry): entry is { model: RankableModel; credits: number } => entry.credits !== null && entry.credits > 0)
+    .sort((a, b) => a.credits - b.credits)
+    .slice(0, 5)
+    .map((entry) => entry.model)
+  if (budget.length > 0) out.budget = budget
   return out
 }
