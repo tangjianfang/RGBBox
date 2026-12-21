@@ -47,6 +47,10 @@ const REQUIRED_CLASSES: Record<string, string[]> = {
     'video-playlist-panel', 'video-playlist-scroll', 'video-playlist-node',
     'video-player-title-chip',
   ],
+  // R336: episode-switch banner (top-half giant filename overlay).
+  'components/VideoStudioView R336 episode banner': [
+    'video-player-episode-banner', 'video-player-episode-banner-text',
+  ],
 }
 
 describe('ui styles coverage guard (R319)', () => {

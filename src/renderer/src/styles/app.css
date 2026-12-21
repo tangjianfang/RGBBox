@@ -6084,6 +6084,48 @@ input[type='range'].audio-slider {
   z-index: 3;
 }
 
+/* R336: 换集大字横幅——上半个屏幕居中巨字显示将要播放的文件名；
+   4s 单程动画自完结（入场淡入升格→退场淡出），JS 定时器到点卸载节点。
+   pointer-events:none 不挡播放器控制；顶部渐变 scrim 保长字可读。 */
+.video-player-episode-banner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 5% 0;
+  background: linear-gradient(rgba(0, 0, 0, 0.4), transparent 80%);
+  pointer-events: none;
+  z-index: 2;
+  animation: video-episode-banner 4s ease forwards;
+}
+
+.video-player-episode-banner-text {
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-align: center;
+  font-size: clamp(2.5rem, min(11vw, 14vh), 7.5rem);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  word-break: break-word;
+  color: rgba(255, 255, 255, 0.96);
+  text-shadow: 0 4px 28px rgba(0, 0, 0, 0.65), 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+
+@keyframes video-episode-banner {
+  0% { opacity: 0; transform: translateY(16px); }
+  10% { opacity: 1; transform: translateY(0); }
+  82% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(0); }
+}
+
 .video-panel {
   display: flex;
   flex-direction: column;

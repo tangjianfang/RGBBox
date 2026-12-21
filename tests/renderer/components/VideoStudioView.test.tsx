@@ -373,3 +373,65 @@ describe('VideoStudioView R334 playback & tree playlist', () => {
     }
   })
 })
+
+// ── R336: 换集大字横幅——自动连播/上下集切集弹「将要播放」的文件名 ──────────
+describe('VideoStudioView R336 episode banner', () => {
+  beforeEach(() => {
+    localStorage.removeItem('rgbbox:videoAutoNext')
+    localStorage.removeItem('rgbbox:videoLastItem')
+    localStorage.removeItem('rgbbox:videoMode')
+    localStorage.removeItem('rgbbox-video-playlist-config')
+  })
+
+  const SAVED = [
+    { id: 'a1', name: 'a1.mp4', path: 'C:\v\a1.mp4', group: 'FolderA' },
+    { id: 'a2', name: 'a2.mp4', path: 'C:\v\a2.mp4', group: 'FolderA' },
+  ]
+
+  async function setupPlayer() {
+    const mocks = setupRendererMocks()
+    mocks.videoGetSavedPaths.mockResolvedValue(SAVED)
+    const { container } = render(<VideoStudioView />)
+    fireEvent.click(container.querySelectorAll('.video-mode-btn')[2])
+    await waitFor(() => {
+      expect(container.querySelectorAll('.audio-track-item').length).toBe(2)
+    })
+    return { container }
+  }
+
+  const videoEl = (c: HTMLElement) => c.querySelector('video.video-preview-rect')!
+
+  it('auto-advance shows the incoming file name big, gone after 4s; manual clicks stay silent', async () => {
+    const { container } = await setupPlayer()
+    // 手动点列表：不弹横幅（点击对象即所见名称，续播条目另有提示条）
+    fireEvent.click(container.querySelectorAll('.audio-track-item')[0])
+    await waitFor(() => expect(videoEl(container).getAttribute('src')).toContain('a1.mp4'))
+    expect(container.querySelector('.video-player-episode-banner')).toBeNull()
+
+    vi.useFakeTimers()
+    try {
+      // ended 自动连播 → 横幅显示「将要播放」的 a2 文件名
+      videoEl(container).dispatchEvent(new Event('ended'))
+      await act(async () => {}) // flush React 提交（微任务，不受假计时器影响）
+      expect(videoEl(container).getAttribute('src')).toContain('a2.mp4')
+      const banner = container.querySelector('.video-player-episode-banner')
+      expect(banner).toBeTruthy()
+      expect(banner!.textContent).toBe('a2.mp4')
+      // 4s 自动消失
+      act(() => { vi.advanceTimersByTime(4000) })
+      expect(container.querySelector('.video-player-episode-banner')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('next-episode button shows the banner too (换集动作统一触发)', async () => {
+    const { container } = await setupPlayer()
+    fireEvent.click(container.querySelectorAll('.audio-track-item')[0])
+    await waitFor(() => expect(videoEl(container).getAttribute('src')).toContain('a1.mp4'))
+    fireEvent.click(container.querySelector('button[title="video.player.nextEp"]')!)
+    await act(async () => {})
+    expect(videoEl(container).getAttribute('src')).toContain('a2.mp4')
+    expect(container.querySelector('.video-player-episode-banner')?.textContent).toBe('a2.mp4')
+  })
+})

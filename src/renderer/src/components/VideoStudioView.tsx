@@ -322,6 +322,15 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
   // R334: 全屏鼠标活动 → 顶部显示正在播放文件名，5s 无活动自动隐藏。
   const [playerTitleVisible, setPlayerTitleVisible] = useState(false)
   const titleTimerRef = useRef<number | null>(null)
+  // R336: 换集大字横幅——自动连播/上下集切集瞬间显示将要播放的文件名
+  //（上半个屏居中巨字），4s 自动消失；连续换集重置计时并更新文案。
+  const [episodeBanner, setEpisodeBanner] = useState('')
+  const episodeBannerTimerRef = useRef<number | null>(null)
+  const revealEpisodeBanner = useCallback((name: string) => {
+    setEpisodeBanner(name)
+    if (episodeBannerTimerRef.current) window.clearTimeout(episodeBannerTimerRef.current)
+    episodeBannerTimerRef.current = window.setTimeout(() => setEpisodeBanner(''), 4000)
+  }, [])
   // R71.6: suspends timeupdate write-back while the user drags the seek slider.
   const seekDraggingRef = useRef(false)
   const playerWrapRef = useRef<HTMLDivElement | null>(null)
@@ -1017,6 +1026,8 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
     if (editorToastTimerRef.current) window.clearTimeout(editorToastTimerRef.current)
     // R334: 全屏文件名 chip 的隐藏定时器
     if (titleTimerRef.current) window.clearTimeout(titleTimerRef.current)
+    // R336: 换集大字横幅的隐藏定时器
+    if (episodeBannerTimerRef.current) window.clearTimeout(episodeBannerTimerRef.current)
   }, [])
 
   // Built-in fullscreen via the native Fullscreen API on the studio container.
@@ -1152,8 +1163,13 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
   const prevPlayableIndex = stepPlayableIndex(playbackOrder, currentVideoIndex, -1, isPlayableIndex)
   const goToAdjacent = useCallback((dir: 1 | -1, opts?: { autoAdvance?: boolean }) => {
     const idx = stepPlayableIndex(playbackOrder, currentVideoIndex, dir, isPlayableIndex)
-    if (idx >= 0) playVideoItem(idx, opts)
-  }, [playbackOrder, currentVideoIndex, isPlayableIndex, playVideoItem])
+    if (idx >= 0) {
+      // R336: 换集瞬间先弹「将要播放」的大字横幅（手动点列表不弹——点击对象
+      // 即所见名称，且带续播进度的条目另有 R91.1 提示条）。
+      revealEpisodeBanner(videoPlaylist[idx].name)
+      playVideoItem(idx, opts)
+    }
+  }, [playbackOrder, currentVideoIndex, isPlayableIndex, playVideoItem, revealEpisodeBanner])
   // onEnded 的监听 effect 按源绑定（不随序列/索引重绑），经 ref 取最新导航。
   const goToAdjacentRef = useRef(goToAdjacent)
   useEffect(() => { goToAdjacentRef.current = goToAdjacent }, [goToAdjacent])
@@ -1621,6 +1637,13 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
               {/* R334: 全屏鼠标活动时显示正在播放文件名（5s 自动隐藏） */}
               {playerTitleVisible && playerName && (
                 <div className="video-player-title-chip" aria-hidden="true">{playerName}</div>
+              )}
+
+              {/* R336: 换集大字横幅——上半个屏居中显示将要播放的文件名（4s 自动消失） */}
+              {episodeBanner && (
+                <div className="video-player-episode-banner" aria-hidden="true">
+                  <span className="video-player-episode-banner-text">{episodeBanner}</span>
+                </div>
               )}
 
               {/* R75.1: zoom control bar — R94: hides with the player controls
