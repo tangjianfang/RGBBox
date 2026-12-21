@@ -4,8 +4,15 @@
 // Protocol notes (from the reference README): Authorization carries the raw
 // token with NO `Bearer ` prefix; responses wrap as {code, data, msg} with
 // code=0 ok, code=2 login expired, code=-2 not activated.
+// R337 (2026-12-21): the API no longer lives on ai8.rcouyi.com. Since the
+// site's ~2026-12-10 redeploy every /api/* path there answers 200 text/html
+// (the SPA shell), which unwrap() reports as Ai8Error code=-2 — the model
+// lists showed「模型列表加载失败」. The site's own bootstrap (assets/app-*.js
+// served from ai8.rcouyi.com) now hands out a DCDN node as the API base;
+// AI8_BASE below is that node. If the model lists die again with the same
+// HTML-for-JSON symptom, re-read that bootstrap for the current node.
 
-const AI8_BASE = 'https://ai8.rcouyi.com/api'
+const AI8_BASE = 'https://api-k7m2q9x4v8n3p6r1t5w0z2b9c4d7f8g1h6j3l0s5u9y2a4e8.dou-yin.top/api'
 export const AI8_APP_VERSION = '3.4.1'
 
 export class Ai8Error extends Error {

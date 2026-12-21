@@ -218,7 +218,10 @@ describe('renderer/ai8 draw recovery (R122)', () => {
       const client = new Ai8Client({ token: 'tk' })
       const out = await client.drawRecords<{ records: { taskId: string }[] }>(2, 12)
       expect(out.records).toEqual([{ taskId: 't1' }])
-      expect(calls[0].url).toBe('https://ai8.rcouyi.com/api/draw?page=2&size=12')
+      // R337: upstream moved its API off ai8.rcouyi.com (every /api/* path there
+      // now returns the SPA shell as text/html) — the client must target the node
+      // the site's bootstrap hands out, pinned here so a stale base fails loudly.
+      expect(calls[0].url).toBe('https://api-k7m2q9x4v8n3p6r1t5w0z2b9c4d7f8g1h6j3l0s5u9y2a4e8.dou-yin.top/api/draw?page=2&size=12')
       expect(calls[0].headers.Authorization).toBe('tk')
     } finally {
       globalThis.fetch = originalFetch
@@ -330,7 +333,7 @@ describe('renderer/ai8 draw anti-stuck (R125 — args body + DELETE escape hatch
     try {
       const client = new Ai8Client({ token: 'tk' })
       await client.drawDelete('2100954848043208704')
-      expect(calls[0].url).toBe('https://ai8.rcouyi.com/api/draw/2100954848043208704')
+      expect(calls[0].url).toBe('https://api-k7m2q9x4v8n3p6r1t5w0z2b9c4d7f8g1h6j3l0s5u9y2a4e8.dou-yin.top/api/draw/2100954848043208704') // R337: live API node
       expect(calls[0].method).toBe('DELETE')
       expect(calls[0].headers?.Authorization).toBe('tk')
     } finally {
