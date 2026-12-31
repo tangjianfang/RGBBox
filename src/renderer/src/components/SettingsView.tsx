@@ -20,6 +20,9 @@ export interface SettingsViewProps {
   onPowerSaveBlock: (v: boolean) => void
   autoLaunch: boolean
   onAutoLaunch: (v: boolean) => void
+  // R339: corner dock (AI listen / gesture assistant pills) visibility
+  cornerDockHidden: boolean
+  onCornerDockHidden: (v: boolean) => void
   // Screensaver (R74)
   screensaverEnabled: boolean
   screensaverMinutes: number
@@ -99,6 +102,19 @@ export function SettingsView(props: SettingsViewProps) {
               <strong>{props.autoLaunch ? t('autoLaunch.on') : t('autoLaunch.off')}</strong>
             </div>
             <input type="checkbox" checked={props.autoLaunch} onChange={(e) => props.onAutoLaunch(e.target.checked)} />
+          </label>
+          {/* R339: 悬浮坞关闭后从这里重新打开 */}
+          <label className="status-panel" style={{ cursor: 'pointer' }}>
+            <div>
+              <span>{t('settings.dock.label')}</span>
+              <strong>{props.cornerDockHidden ? t('settings.dock.off') : t('settings.dock.on')}</strong>
+            </div>
+            <input
+              type="checkbox"
+              checked={!props.cornerDockHidden}
+              aria-label={t('settings.dock.label')}
+              onChange={(e) => props.onCornerDockHidden(!e.target.checked)}
+            />
           </label>
         </section>
 

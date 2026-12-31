@@ -13,6 +13,8 @@ function makeProps(over: Partial<SettingsViewProps> = {}): SettingsViewProps {
     onPowerSaveBlock: vi.fn(),
     autoLaunch: false,
     onAutoLaunch: vi.fn(),
+    cornerDockHidden: false,
+    onCornerDockHidden: vi.fn(),
     screensaverEnabled: false,
     screensaverMinutes: 5,
     onScreensaver: vi.fn(),
@@ -89,11 +91,25 @@ describe('SettingsView', () => {
     expect(props.onAutoLaunch).toHaveBeenCalledWith(true)
   })
 
+  // R339: 悬浮坞（AI 听音 / 手势助手）关闭后从「运行」组重新打开。
+  it('R339: corner-dock switch reflects cornerDockHidden and fires onCornerDockHidden', () => {
+    const props = makeProps({ cornerDockHidden: true })
+    const { container } = render(<SettingsView {...props} />)
+    const run = container.querySelector('[data-group="run"]')!
+    expect(run.textContent).toContain('settings.dock.label')
+    expect(run.textContent).toContain('settings.dock.off')
+    const dock = run.querySelector('label.status-panel input[aria-label="settings.dock.label"]') as HTMLInputElement
+    expect(dock.checked).toBe(false) // hidden → unchecked
+    fireEvent.click(dock)
+    expect(props.onCornerDockHidden).toHaveBeenCalledWith(false) // 重新打开
+  })
+
   it('screensaver toggle + threshold fire onScreensaver', () => {
     const props = makeProps({ screensaverEnabled: true, screensaverMinutes: 5 })
     const { container } = render(<SettingsView {...props} />)
-    const checks = [...container.querySelectorAll('.settings-group label.status-panel input[type="checkbox"]')]
-    fireEvent.click(checks[2]) // screensaver is the 3rd checkbox
+    // 按 data-group 取（R339 起「运行」组多了一枚悬浮坞开关，位置索引不再稳定）
+    const screensaver = container.querySelector('[data-group="screensaver"] label.status-panel input[type="checkbox"]') as HTMLInputElement
+    fireEvent.click(screensaver)
     expect(props.onScreensaver).toHaveBeenCalledWith({ enabled: false })
     const select = container.querySelector('.settings-group select[data-setting="screensaver-minutes"]') as HTMLSelectElement
     fireEvent.change(select, { target: { value: '10' } })

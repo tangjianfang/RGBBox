@@ -86,6 +86,9 @@ export function setupRendererMocks() {
     videoSavePaths: vi.fn().mockResolvedValue(undefined),
     videoOpenFiles: vi.fn().mockResolvedValue([]),
     videoOpenFolder: vi.fn().mockResolvedValue([]),
+    // R339: folder rescan (null = directory unreadable) + capture reveal
+    videoRescanFolder: vi.fn().mockResolvedValue(null),
+    capturesReveal: vi.fn().mockResolvedValue(true),
     // R70: audio visualizer projector window lifecycle (R31 IPC surface)
     openAudioVizWindow: vi.fn().mockResolvedValue(true),
     closeAudioVizWindow: vi.fn().mockResolvedValue(true),

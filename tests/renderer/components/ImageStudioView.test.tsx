@@ -86,6 +86,27 @@ describe('renderer/components/ImageStudioView', () => {
     })
   })
 
+  // R339: 「打开所在文件夹」走 capturesReveal；「复制」capturesRead → R76 原生剪贴板通道。
+  it('R339: filmstrip reveal calls capturesReveal; copy reads the capture and writes the clipboard', async () => {
+    const mocks = setupRendererMocks()
+    mocks.capturesList.mockResolvedValue([
+      { id: 'c1', file: 'C:\\cap\\x.png', name: 'x.png', ts: 1, kind: 'photo' },
+    ])
+    const { container } = render(<ImageStudioView />)
+    await waitFor(() => { expect(container.querySelector('.video-filmstrip-reveal')).toBeTruthy() })
+    fireEvent.click(container.querySelector('.video-filmstrip-reveal')!)
+    await waitFor(() => { expect(mocks.capturesReveal).toHaveBeenCalledWith('c1') })
+    fireEvent.click(container.querySelector('.video-filmstrip-copy')!)
+    await waitFor(() => { expect(mocks.capturesRead).toHaveBeenCalledWith('c1') })
+    await waitFor(() => { expect(mocks.clipboardWriteImage).toHaveBeenCalledWith('data:image/png;base64,QQ==') })
+    // 成功 toast 复用标注器的「已复制」文案
+    await waitFor(() => { expect(container.querySelector('.video-editor-toast')?.textContent).toBe('video.annotate.copied') })
+    // 文件缺失 → reveal 返回 false → 缺失提示
+    mocks.capturesReveal.mockResolvedValue(false)
+    fireEvent.click(container.querySelector('.video-filmstrip-reveal')!)
+    await waitFor(() => { expect(container.querySelector('.video-editor-toast')?.textContent).toBe('video.filmstrip.missing') })
+  })
+
   // R333: 全局截图按钮走新通道 rgbbox:snip:start（主进程 startSnip 与托盘/热键同源）。
   it('global snip button invokes window.rgbbox.snipStart', () => {
     const mocks = setupRendererMocks()

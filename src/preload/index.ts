@@ -173,6 +173,8 @@ const api = {
   capturesRead: (id: string): Promise<string | null> =>
     ipcRenderer.invoke(ipcChannels.capturesRead, id),
   capturesImport: (): Promise<CaptureEntry[]> => ipcRenderer.invoke(ipcChannels.capturesImport),
+  /** R339: 在系统文件管理器中显示截图（文件缺失返回 false）。 */
+  capturesReveal: (id: string): Promise<boolean> => ipcRenderer.invoke(ipcChannels.capturesReveal, id),
   // R78: clipboard text + native OCR
   clipboardWriteText: (text: string): Promise<boolean> =>
     ipcRenderer.invoke(ipcChannels.clipboardWriteText, text),
@@ -338,16 +340,21 @@ const api = {
 
   // Video Studio file persistence
   // R91.1: entries carry optional resume progress (seconds / epoch ms)
+  // R339: lastPlayedAt = epoch ms of the last time the item started playing
+  // (play-history records; omitted = never played).
   // R317d: exists = main-process stat precheck (false → renderer marks missing
   // and skips auto-restore; cross-machine dead paths stay listed but silent)
-  videoGetSavedPaths: (): Promise<Array<{ id: string; name: string; path: string; group: string; progress?: number; duration?: number; updatedAt?: number; exists?: boolean }>> =>
+  videoGetSavedPaths: (): Promise<Array<{ id: string; name: string; path: string; group: string; progress?: number; duration?: number; updatedAt?: number; lastPlayedAt?: number; exists?: boolean }>> =>
     ipcRenderer.invoke(ipcChannels.videoGetSavedPaths),
-  videoSavePaths: (paths: Array<{ id: string; name: string; path: string; group: string; progress?: number; duration?: number; updatedAt?: number }>): Promise<void> =>
+  videoSavePaths: (paths: Array<{ id: string; name: string; path: string; group: string; progress?: number; duration?: number; updatedAt?: number; lastPlayedAt?: number }>): Promise<void> =>
     ipcRenderer.invoke(ipcChannels.videoSavePaths, paths),
   videoOpenFiles: (): Promise<Array<{ path: string; name: string }>> =>
     ipcRenderer.invoke(ipcChannels.videoOpenFiles),
   videoOpenFolder: (): Promise<Array<{ path: string; name: string; folder: string }>> =>
     ipcRenderer.invoke(ipcChannels.videoOpenFolder),
+  /** R339: 按绝对路径重扫描文件夹（刷新播放列表）；目录不可读返回 null。 */
+  videoRescanFolder: (dir: string): Promise<Array<{ path: string; name: string; rel: string }> | null> =>
+    ipcRenderer.invoke(ipcChannels.videoRescanFolder, dir),
 
   // ── R172: coding-agent workbench ────────────────────────────────────────────
   agentSend: (args: AgentSendArgs): Promise<{ ok: boolean; sessionId: string; error?: string }> =>

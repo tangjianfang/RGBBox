@@ -6,13 +6,14 @@
  * videoOpenFolder 递归扫描产出，'/' 为层级分隔符；旧数据 / 手动添加的
  * 无分隔符分组是深度 1 根节点——天然向后兼容）。
  *
- * 播放序列 = 树的先序拉平（节点直接条目 → 子节点递归，同级按名称数字
- * 感知排序）：文件夹（节点）播完自然接续下一个文件夹的第一个条目。
+ * 播放序列 = 树的先序拉平（节点直接条目 → 子节点递归，同级与节点内条目均按
+ * 名称数字感知排序）：文件夹（节点）播完自然接续下一个文件夹的第一个条目。
  * 纯数据搬运，无 DOM / Electron 依赖。
  */
 
-/** 列表条目最小结构（VideoItem 子集）。 */
+/** 列表条目最小结构（VideoItem 子集）。R339: 节点内排序需要 name。 */
 export interface SequenceItemLike {
+  name: string
   group: string
   url?: string
   missing?: boolean
@@ -24,7 +25,7 @@ export interface PlaylistTreeNode {
   name: string
   /** 完整分组路径（'A/B'，与 VideoGroup.name 同构，折叠态按它存取）。 */
   path: string
-  /** 直接归属本节点的条目索引（组内按列表加入序）。 */
+  /** 直接归属本节点的条目索引（R339：按条目名称数字感知排序）。 */
   indices: number[]
   /** 子文件夹节点（按名称数字感知排序）。 */
   children: PlaylistTreeNode[]
@@ -68,9 +69,12 @@ export function buildPlaylistTree(items: SequenceItemLike[]): PlaylistTreeNode[]
     if (cut === -1) roots.push(node)
     else nodes.get(path.slice(0, cut))!.children.push(node)
   }
-  // 4) 同级排序（根与子夹统一按名称数字感知）+ 组内索引保序列表序
+  // 4) 同级排序（根与子夹统一按名称数字感知）+ 节点内条目按名称数字感知排序
+  //    （R339：显示序 = 连播序 = 排序序——刷新文件夹 / 「+ 添加文件」追加的
+  //    条目不再依赖数组顺序；sort 稳定，同名条目保持列表序）
   const sortRec = (n: PlaylistTreeNode): void => {
     n.children.sort((a, b) => collator.compare(a.name, b.name))
+    n.indices.sort((a, b) => collator.compare(items[a].name, items[b].name))
     n.children.forEach(sortRec)
   }
   roots.sort((a, b) => collator.compare(a.name, b.name))

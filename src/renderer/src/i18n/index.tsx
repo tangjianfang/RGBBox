@@ -483,6 +483,10 @@ const EN = {
   'autoLaunch.label': 'Start at Login',
   'autoLaunch.on': 'On',
   'autoLaunch.off': 'Off',
+  // R339: corner dock (AI listen / gesture assistant pills) visibility
+  'settings.dock.label': 'Floating toolbar (AI listen · Gesture assistant)',
+  'settings.dock.on': 'Shown',
+  'settings.dock.off': 'Hidden',
   // R73: scheduled shutdown
   'shutdown.off': 'Off',
   'shutdown.title': 'Scheduled Shutdown',
@@ -1830,6 +1834,9 @@ const EN = {
   'video.filmstrip.prev': 'Previous',
   'video.filmstrip.next': 'Next',
   'video.filmstrip.dblclickEdit': 'Double-click to edit',
+  // R339: capture actions — show in OS file manager / copy to clipboard
+  'video.filmstrip.reveal': 'Show in folder',
+  'video.filmstrip.copy': 'Copy',
   // R78: annotator text system + OCR
   'video.annotate.align.left': 'Align left',
   'video.annotate.align.center': 'Align center',
@@ -1948,6 +1955,14 @@ const EN = {
   'video.playlist.addFolder': 'Add Video Folder',
   'video.playlist.empty': 'Open video files or drag & drop',
   'video.playlist.removeGroup': 'Remove Group',
+  // R339: folder refresh (rescan while downloading) + playback history
+  'video.playlist.refresh': 'Refresh folder',
+  'video.playlist.refreshAdded': 'Added {count} new file(s)',
+  'video.playlist.refreshUpToDate': 'Folder is up to date',
+  'video.playlist.refreshUnavailable': 'Folder is not accessible',
+  'video.history.title': 'Playback history',
+  'video.history.jump': 'Play this file',
+  'video.history.missing': 'File missing',
   // Video Trim / Clip
   'video.trim.title': 'Trim / Clip',
   'video.trim.toggle': 'Toggle trim mode',
@@ -2469,6 +2484,10 @@ const ZH: TranslationTable = {
   'autoLaunch.label': '开机自动启动',
   'autoLaunch.on': '开',
   'autoLaunch.off': '关',
+  // R339：悬浮坞（AI 听音 / 手势助手）显示开关
+  'settings.dock.label': '悬浮工具栏（AI 听音 · 手势助手）',
+  'settings.dock.on': '显示',
+  'settings.dock.off': '隐藏',
   // R73：定时关机
   'shutdown.off': '关',
   'shutdown.title': '定时关机',
@@ -3797,6 +3816,9 @@ const ZH: TranslationTable = {
   'video.filmstrip.prev': '上一张',
   'video.filmstrip.next': '下一张',
   'video.filmstrip.dblclickEdit': '双击编辑',
+  // R339：截图动作——打开所在文件夹 / 复制到剪贴板
+  'video.filmstrip.reveal': '打开所在文件夹',
+  'video.filmstrip.copy': '复制',
   // R78: 标注器文字系统 + OCR
   'video.annotate.align.left': '左对齐',
   'video.annotate.align.center': '居中对齐',
@@ -3915,6 +3937,14 @@ const ZH: TranslationTable = {
   'video.playlist.addFolder': '添加视频文件夹',
   'video.playlist.empty': '打开视频文件或拖放',
   'video.playlist.removeGroup': '删除分组',
+  // R339：刷新文件夹（下载中重扫描）+ 播放记录
+  'video.playlist.refresh': '刷新文件夹',
+  'video.playlist.refreshAdded': '新增 {count} 个文件',
+  'video.playlist.refreshUpToDate': '已是最新',
+  'video.playlist.refreshUnavailable': '文件夹不可访问',
+  'video.history.title': '播放记录',
+  'video.history.jump': '播放此文件',
+  'video.history.missing': '文件已失效',
   // 视频剪切
   'video.trim.title': '剪切 / 裁片',
   'video.trim.toggle': '切换剪切模式',

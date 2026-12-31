@@ -429,6 +429,19 @@ export function ImageStudioView(): JSX.Element {
             onImport={() => {
               void window.rgbbox.capturesImport().then(refreshCaptures).catch(() => { /* best-effort */ })
             }}
+            onReveal={(id) => {
+              // R339: 在系统文件管理器中显示截图（文件缺失 → toast）
+              void window.rgbbox.capturesReveal(id)
+                .then((ok) => { if (!ok) editorToast(t('video.filmstrip.missing' as never)) })
+                .catch(() => { /* best-effort */ })
+            }}
+            onCopy={(id) => {
+              // R339: 复制到剪贴板——capturesRead 取 dataURL，走 R76 原生剪贴板通道
+              void window.rgbbox.capturesRead(id)
+                .then((url) => (url ? window.rgbbox.clipboardWriteImage(url) : Promise.resolve(false)))
+                .then((ok) => editorToast(t((ok ? 'video.annotate.copied' : 'video.annotate.copyFail') as never)))
+                .catch(() => editorToast(t('video.annotate.copyFail' as never)))
+            }}
           />
           <div className="video-transport">
             {mode === 'camera' && (

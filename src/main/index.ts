@@ -1,16 +1,17 @@
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, nativeTheme, powerSaveBlocker, protocol, safeStorage, screen, session, shell, Tray } from 'electron'
 import { access, mkdir, readdir, stat, unlink } from 'node:fs/promises'
-import { createReadStream, createWriteStream, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { get as httpGet } from 'node:http'
 import { get as httpsGet } from 'node:https'
 import { pipeline } from 'node:stream/promises'
 import { readFile, writeFile } from 'node:fs/promises'
-import { basename, join, resolve, sep } from 'node:path'
+import { basename, isAbsolute, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { defaultProfile } from '../shared/defaultProfile'
 import { LanService, registerLanIpc } from './lanService'
 import { registerAvatarIpc } from './avatarStore'
 import { createCaptureStore } from './captureStore'
+import { VIDEO_EXTENSIONS, scanVideoFolder } from './videoFolderScan'
 import { recognizeImage } from './ocrService'
 import { ipcChannels } from '../shared/ipc'
 import { getLogger, initLogger } from '../shared/logger'
@@ -358,6 +359,15 @@ function registerIpc(): void {
     })
     if (result.canceled) return []
     return captureStore.importFiles(result.filePaths)
+  })
+  // R339: 在系统文件管理器中显示截图（胶片栏「打开所在文件夹」）——按索引
+  // 查绝对路径，文件缺失返回 false（渲染层 toast）。
+  ipcMain.handle(ipcChannels.capturesReveal, (_event, id: unknown) => {
+    if (typeof id !== 'string') return false
+    const entry = captureStore.list().find(e => e.id === id)
+    if (!entry || !existsSync(entry.file)) return false
+    shell.showItemInFolder(entry.file)
+    return true
   })
 
   // R80: standalone global snip tool
@@ -1489,11 +1499,12 @@ function registerIpc(): void {
   ipcMain.handle(ipcChannels.videoGetSavedPaths, async () => annotateExists(await loadPlaylist(videoConfigPath)))
 
   // R91.1: entries may carry resume progress (progress/duration/updatedAt) —
-  // stored verbatim alongside the structural fields.
-  ipcMain.handle(ipcChannels.videoSavePaths, (_event, paths: Array<{ id: string; name: string; path: string; group: string; progress?: number; duration?: number; updatedAt?: number }>) =>
+  // stored verbatim alongside the structural fields. R339: + lastPlayedAt.
+  ipcMain.handle(ipcChannels.videoSavePaths, (_event, paths: Array<{ id: string; name: string; path: string; group: string; progress?: number; duration?: number; updatedAt?: number; lastPlayedAt?: number }>) =>
     savePlaylist(videoConfigPath, paths))
 
-  const VIDEO_FILTERS = [{ name: 'Video', extensions: ['mp4', 'webm', 'mkv', 'mov', 'avi', 'flv', 'ts', 'm4v', 'wmv'] }]
+  // R339: 扩展名清单单一真源在 videoFolderScan（对话框 accept 与递归扫描同表）
+  const VIDEO_FILTERS = [{ name: 'Video', extensions: VIDEO_EXTENSIONS }]
 
   ipcMain.handle(ipcChannels.videoOpenFiles, async () => {
     const result = await dialog.showOpenDialog(mainWindow!, {
@@ -1508,6 +1519,7 @@ function registerIpc(): void {
   // R334: 递归扫描 + 相对路径分组——folder = '根名/子夹/…'（'/' 分层），
   // 渲染层按此建树展示与连播；旧数据（无 '/'）= 深度 1 根节点，兼容。
   // 条目按（相对目录、文件名）数字感知排序，树形列表「所见即所播」。
+  // R339: 扫描逻辑抽到 videoFolderScan（与刷新文件夹 handler 共用）。
   ipcMain.handle(ipcChannels.videoOpenFolder, async () => {
     const result = await dialog.showOpenDialog(mainWindow!, {
       title: 'Add Video Folder',
@@ -1516,30 +1528,14 @@ function registerIpc(): void {
     if (result.canceled || result.filePaths.length === 0) return []
     const folderPath = result.filePaths[0]
     const rootName = basename(folderPath)
-    const videoRe = /\.(mp4|webm|mkv|mov|avi|flv|ts|m4v|wmv)$/i
-    const collected: Array<{ path: string; name: string; folder: string }> = []
-    const walk = async (rel: string): Promise<void> => {
-      const dir = rel ? join(folderPath, rel) : folderPath
-      let dirents: Array<import('node:fs').Dirent> = []
-      try { dirents = await readdir(dir, { withFileTypes: true }) } catch { return }
-      for (const d of dirents) {
-        if (d.isDirectory()) {
-          await walk(rel ? `${rel}/${d.name}` : d.name)
-        } else if (videoRe.test(d.name)) {
-          collected.push({
-            path: join(dir, d.name),
-            name: d.name,
-            folder: rel ? `${rootName}/${rel}` : rootName,
-          })
-        }
-      }
-    }
-    await walk('')
-    const numeric = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-    collected.sort((a, b) =>
-      numeric.compare(a.folder, b.folder) || numeric.compare(a.name, b.name))
-    return collected
+    const scanned = await scanVideoFolder(folderPath)
+    return (scanned ?? []).map(s => ({ path: s.path, name: s.name, folder: s.rel ? `${rootName}/${s.rel}` : rootName }))
   })
+
+  // R339: 按绝对路径重扫描播放列表里的文件夹（下载中刷新）。只接受绝对路径
+  // 字符串；目录不可读返回 null（渲染层 toast）。
+  ipcMain.handle(ipcChannels.videoRescanFolder, (_event, dir: unknown) =>
+    typeof dir === 'string' && isAbsolute(dir) ? scanVideoFolder(dir) : null)
 
   // ── System display list ────────────────────────────────────────────────────
   ipcMain.handle(ipcChannels.getDisplays, () => {

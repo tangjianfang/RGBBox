@@ -237,6 +237,9 @@ describe('VideoStudioView R334 playback & tree playlist', () => {
     localStorage.removeItem('rgbbox:videoMode')
     // 隔离此前用例持久化的播放列表缓存（videoGroups 初值来自它）
     localStorage.removeItem('rgbbox-video-playlist-config')
+    // R339: 记录区 / URL 面板折叠态
+    localStorage.removeItem('rgbbox:videoHistoryCollapsed')
+    localStorage.removeItem('rgbbox:videoUrlPanelOpen')
   })
 
   const SAVED = [
@@ -253,7 +256,7 @@ describe('VideoStudioView R334 playback & tree playlist', () => {
     await waitFor(() => {
       expect(container.querySelectorAll('.audio-track-item').length).toBe(saved.length)
     })
-    return { container }
+    return { container, mocks }
   }
 
   const videoEl = (c: HTMLElement) => c.querySelector('video.video-preview-rect')!
@@ -349,8 +352,19 @@ describe('VideoStudioView R334 playback & tree playlist', () => {
     const headers = Array.from(container.querySelectorAll('.audio-group-header'))
     expect(headers.map(h => h.querySelector('.audio-group-name')?.textContent))
       .toEqual(['Anime', 'S2', 'Movies'])
-    // 子节点按深度缩进；分组计数含子孙（Anime = 2）
-    expect((headers[1] as HTMLElement).style.paddingLeft).toBe('12px')
+    // R339: 层次由 DOM 嵌套表达（旧实现靠行内联 paddingLeft，文件夹头与文件行
+    // 同级）——S2 的头位于 Anime 的子容器内，b1 行位于 S2 的子容器内；每个
+    // 文件夹头带刷新按钮
+    // （happy-dom 不支持 :scope，用兄弟关系取容器）
+    const animeChildren = headers[0].nextElementSibling!
+    expect(animeChildren.className).toBe('video-playlist-children')
+    // 先直接条目 a1 行，再子节点 S2（其头即 headers[1]）
+    expect(animeChildren.firstElementChild!.className).toContain('audio-track-item')
+    const s2Node = [...animeChildren.children].find(el => el.classList.contains('video-playlist-node'))!
+    expect(s2Node.firstElementChild).toBe(headers[1])
+    expect(headers[1].nextElementSibling!.querySelector('.audio-track-item')?.textContent).toContain('b1.mp4')
+    expect((headers[0] as HTMLElement).style.paddingLeft).toBe('')
+    expect(headers[0].querySelector('.video-playlist-refresh')).toBeTruthy()
     expect(headers[0].querySelector('.audio-group-count')?.textContent).toBe('2')
 
     // 播放嵌套条目 b1 → 折叠 Anime → 关闭列表 → 重开自动展开祖先并滚动定位
@@ -371,6 +385,125 @@ describe('VideoStudioView R334 playback & tree playlist', () => {
     } finally {
       scrollSpy.mockRestore()
     }
+  })
+
+  // ── R339: 刷新文件夹 / 播放记录 / 面板折叠 ──────────────────────────────────
+  it('R339: refresh folder rescans the folder dir, appends new files in sorted order, marks vanished ones missing', async () => {
+    const { container, mocks } = await setupPlayer()
+    // a2 从盘上消失、a3 新下载；FolderA 目录 = C:\v
+    mocks.videoRescanFolder.mockResolvedValue([
+      { path: 'C:\\v\\a1.mp4', name: 'a1.mp4', rel: '' },
+      { path: 'C:\\v\\a3.mp4', name: 'a3.mp4', rel: '' },
+      { path: 'C:\\v\\b1.mp4', name: 'b1.mp4', rel: '' },
+    ])
+    const headerA = container.querySelectorAll('.audio-group-header')[0]
+    fireEvent.click(headerA.querySelector('.video-playlist-refresh')!)
+    await waitFor(() => expect(container.querySelectorAll('.audio-track-item').length).toBe(4))
+    expect(mocks.videoRescanFolder).toHaveBeenCalledWith('C:\\v')
+    // 节点内按名称排序：a1 < a2 < a3（追加的 a3 落到排序位，不在尾部）
+    const rows = [...container.querySelectorAll('.audio-track-item')]
+    expect(rows.map(r => r.querySelector('.audio-track-name')?.textContent)).toEqual(['a1.mp4', 'a2.mp4', 'a3.mp4', 'b1.mp4'])
+    expect(rows[1].className).toContain('missing') // a2 盘上没了 → 失效但保留
+    expect(rows[2].className).not.toContain('missing')
+    // 新条目随既有保存落盘（media:// 白名单按已保存路径放行）
+    await waitFor(() => {
+      const calls = mocks.videoSavePaths.mock.calls
+      expect(calls[calls.length - 1][0].find((e: { id: string }) => e.name === 'a3.mp4')).toMatchObject({ path: 'C:\\v\\a3.mp4', group: 'FolderA' })
+    })
+    await waitFor(() => expect(container.querySelector('.video-editor-toast')?.textContent).toBe('video.playlist.refreshAdded'))
+  })
+
+  it('R339: refresh reports up-to-date / unreadable and marks the playing folder', async () => {
+    const { container, mocks } = await setupPlayer()
+    fireEvent.click(container.querySelectorAll('.audio-track-item')[0]) // a1 → FolderA 含正在播放条目
+    await waitFor(() => expect(videoEl(container).getAttribute('src')).toContain('a1.mp4'))
+    expect(container.querySelectorAll('.video-playlist-node')[0].className).toContain('playing')
+    expect(container.querySelectorAll('.video-playlist-node')[1].className).not.toContain('playing')
+    mocks.videoRescanFolder.mockResolvedValue([
+      { path: 'C:\\v\\a1.mp4', name: 'a1.mp4', rel: '' },
+      { path: 'C:\\v\\a2.mp4', name: 'a2.mp4', rel: '' },
+    ])
+    fireEvent.click(container.querySelectorAll('.audio-group-header')[0].querySelector('.video-playlist-refresh')!)
+    await waitFor(() => expect(container.querySelector('.video-editor-toast')?.textContent).toBe('video.playlist.refreshUpToDate'))
+    expect(container.querySelectorAll('.audio-track-item').length).toBe(3)
+    // 目录不可读 → null → 提示，列表不动
+    mocks.videoRescanFolder.mockResolvedValue(null)
+    fireEvent.click(container.querySelectorAll('.audio-group-header')[1].querySelector('.video-playlist-refresh')!)
+    await waitFor(() => expect(container.querySelector('.video-editor-toast')?.textContent).toBe('video.playlist.refreshUnavailable'))
+    expect(container.querySelectorAll('.audio-track-item').length).toBe(3)
+  })
+
+  it('R339: playing stamps lastPlayedAt → one history row per folder → click jumps back and plays', async () => {
+    const { container, mocks } = await setupPlayer()
+    expect(container.querySelector('.video-play-history')).toBeNull() // 还没播过
+    const rows = () => [...container.querySelectorAll('.audio-track-item')]
+    fireEvent.click(rows()[0]) // a1
+    await waitFor(() => expect(videoEl(container).getAttribute('src')).toContain('a1.mp4'))
+    await waitFor(() => expect(container.querySelectorAll('.video-play-history-item').length).toBe(1))
+    const rec = container.querySelector('.video-play-history-item')!
+    expect(rec.querySelector('.video-play-history-folder')?.textContent).toBe('FolderA')
+    expect(rec.querySelector('.video-play-history-file')?.textContent).toBe('a1.mp4')
+    // 持久化：保存条目带 lastPlayedAt
+    await waitFor(() => {
+      const calls = mocks.videoSavePaths.mock.calls
+      expect(calls[calls.length - 1][0].find((e: { id: string }) => e.id === 'a1').lastPlayedAt).toBeGreaterThan(0)
+    })
+    // 播 FolderB 的 b1 → 两条记录，最新在前
+    fireEvent.click(rows()[2]) // b1
+    await waitFor(() => expect(container.querySelectorAll('.video-play-history-item').length).toBe(2))
+    const recs = [...container.querySelectorAll('.video-play-history-item')]
+    expect(recs[0].querySelector('.video-play-history-file')?.textContent).toBe('b1.mp4')
+    expect(recs[1].querySelector('.video-play-history-file')?.textContent).toBe('a1.mp4')
+    // 折叠 FolderA → 点 FolderA 的记录 → 展开祖先 + 回播 a1
+    fireEvent.click(container.querySelectorAll('.audio-group-header')[0])
+    expect(rows().length).toBe(1)
+    fireEvent.click(recs[1])
+    await waitFor(() => expect(videoEl(container).getAttribute('src')).toContain('a1.mp4'))
+    await waitFor(() => expect(rows().length).toBe(3))
+    expect(container.querySelector('.audio-track-item.active')?.textContent).toContain('a1.mp4')
+    // 记录区可折叠且记忆
+    fireEvent.click(container.querySelector('.video-play-history-toggle')!)
+    expect(container.querySelector('.video-play-history-list')).toBeNull()
+    expect(localStorage.getItem('rgbbox:videoHistoryCollapsed')).toBe('1')
+  })
+
+  it('R339: history restores from disk; a missing entry is listed but disabled', async () => {
+    const { container } = await setupPlayer([
+      { id: 'x1', name: 'x1.mp4', path: 'C:\\v\\x1.mp4', group: 'Show', lastPlayedAt: 1_700_000_000_000 },
+      { id: 'y1', name: 'y1.mp4', path: 'D:\\gone\\y1.mp4', group: 'Old', lastPlayedAt: 1_700_000_100_000, exists: false },
+    ])
+    const recs = [...container.querySelectorAll('.video-play-history-item')]
+    expect(recs.map(r => r.querySelector('.video-play-history-file')?.textContent)).toEqual(['y1.mp4', 'x1.mp4']) // 时间倒序
+    expect(recs[0].disabled).toBe(true)
+    expect(recs[0].className).toContain('missing')
+    expect(recs[0].getAttribute('title')).toBe('video.history.missing')
+    expect(recs[1].disabled).toBe(false)
+    expect(recs[1].getAttribute('title')).toBe('video.history.jump')
+  })
+
+  it('R339: URL/subtitle panel header collapses (persisted) and the trim title toggles like the scissors', async () => {
+    const { container } = await setupPlayer()
+    const urlToggle = [...container.querySelectorAll('.video-panel-toggle')].find(b => b.textContent?.includes('video.player.title')) as HTMLButtonElement
+    expect(urlToggle.getAttribute('aria-expanded')).toBe('true')
+    expect(container.querySelector('.video-url-input')).toBeTruthy()
+    fireEvent.click(urlToggle)
+    expect(container.querySelector('.video-url-input')).toBeNull()
+    expect(urlToggle.getAttribute('aria-expanded')).toBe('false')
+    expect(localStorage.getItem('rgbbox:videoUrlPanelOpen')).toBe('0')
+    fireEvent.click(urlToggle)
+    expect(container.querySelector('.video-url-input')).toBeTruthy()
+    // 剪切/截片：有媒体时标题点击等价 scissors 开关（标题 / scissors 同一个 trimMode）
+    fireEvent.click(container.querySelectorAll('.audio-track-item')[0])
+    await waitFor(() => expect(videoEl(container).getAttribute('src')).toContain('a1.mp4')) // mediaLoaded = playerUrl 非空
+    await waitFor(() => {
+      expect([...container.querySelectorAll('.video-panel-toggle')].some(b => b.textContent?.includes('video.trim.title'))).toBe(true)
+    })
+    const trimToggle = [...container.querySelectorAll('.video-panel-toggle')].find(b => b.textContent?.includes('video.trim.title')) as HTMLButtonElement
+    expect(trimToggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(trimToggle)
+    expect(trimToggle.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(trimToggle)
+    expect(trimToggle.getAttribute('aria-expanded')).toBe('false')
   })
 })
 

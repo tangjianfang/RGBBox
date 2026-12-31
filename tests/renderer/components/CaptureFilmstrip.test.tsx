@@ -15,6 +15,7 @@ const item = (id: string): CaptureEntry => ({
 const stripProps = (over: Partial<CaptureFilmstripProps> = {}): CaptureFilmstripProps => ({
   items: [], onEdit: () => {}, onDelete: () => {}, onImport: () => {},
   collapsed: false, onToggleCollapsed: () => {}, onClearAll: () => {},
+  onReveal: () => {}, onCopy: () => {},
   ...over,
 })
 
@@ -37,6 +38,20 @@ describe('CaptureFilmstrip', () => {
     expect(onDelete).toHaveBeenCalledWith('a')
     fireEvent.click(container.querySelector('.video-filmstrip-add')!)
     expect(onImport).toHaveBeenCalledTimes(1)
+  })
+
+  // R339: 「打开所在文件夹」「复制」——第二行悬停动作，哑组件只回调 id（IPC 在父层）
+  it('R339: reveal / copy callbacks fire with the capture id', () => {
+    const onReveal = vi.fn(), onCopy = vi.fn()
+    const { container } = render(<CaptureFilmstrip {...stripProps({ items: [item('a'), item('b')], onReveal, onCopy })} />)
+    expect(container.querySelectorAll('.video-filmstrip-reveal').length).toBe(2)
+    expect(container.querySelectorAll('.video-filmstrip-copy').length).toBe(2)
+    fireEvent.click(container.querySelectorAll('.video-filmstrip-reveal')[1])
+    expect(onReveal).toHaveBeenCalledWith('b')
+    fireEvent.click(container.querySelector('.video-filmstrip-copy')!)
+    expect(onCopy).toHaveBeenCalledWith('a')
+    expect(container.querySelector('.video-filmstrip-reveal')!.getAttribute('title')).toBe('video.filmstrip.reveal')
+    expect(container.querySelector('.video-filmstrip-copy')!.getAttribute('title')).toBe('video.filmstrip.copy')
   })
 
   it('R296(X-2): 空列表保留头行+导入入口(不再整体消失),仅折叠时空态渲染 null', () => {

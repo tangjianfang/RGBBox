@@ -112,6 +112,8 @@ export const ipcChannels = {
   // Video Studio native file/folder picker
   videoOpenFiles: 'rgbbox:video:open-files',
   videoOpenFolder: 'rgbbox:video:open-folder',
+  // R339: rescan a playlist folder by absolute path (refresh while downloading)
+  videoRescanFolder: 'rgbbox:video:rescan-folder',
   // System display list (for multi-monitor spectrum pop-out)
   getDisplays: 'rgbbox:system:get-displays',
   // R29.3 (revised): dedicated full-resolution "project audio visualizer to
@@ -142,6 +144,8 @@ export const ipcChannels = {
   capturesDelete: 'rgbbox:captures:delete',
   capturesRead: 'rgbbox:captures:read',
   capturesImport: 'rgbbox:captures:import',
+  // R339: show a capture in the OS file manager
+  capturesReveal: 'rgbbox:captures:reveal',
   // R78: clipboard text (annotator copy/paste) + native OCR
   clipboardWriteText: 'rgbbox:clipboard:write-text',
   // R116: dual-format clipboard write (text+html) for structured-document copy

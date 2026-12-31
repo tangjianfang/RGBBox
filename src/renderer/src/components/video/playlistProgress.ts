@@ -27,6 +27,8 @@ export interface PlaylistPathEntry {
   progress?: number
   duration?: number
   updatedAt?: number
+  /** R339: epoch ms of the last play start — omitted when never played */
+  lastPlayedAt?: number
 }
 
 /** Renderer playlist item (subset this module needs). url is optional to
@@ -36,6 +38,7 @@ export interface PlaylistItemLike {
   name: string
   url?: string
   group: string
+  lastPlayedAt?: number
 }
 
 /**
@@ -53,10 +56,12 @@ export function buildPathEntries(
     let filePath = ''
     try { filePath = new URL(v.url).searchParams.get('p') ?? '' } catch { /* malformed url — drop */ }
     if (!filePath) continue
+    const base: PlaylistPathEntry = { id: v.id, name: v.name, path: filePath, group: v.group }
+    if (v.lastPlayedAt) base.lastPlayedAt = v.lastPlayedAt
     const p = progress[v.id]
     out.push(p && p.t > 0
-      ? { id: v.id, name: v.name, path: filePath, group: v.group, progress: Math.floor(p.t), duration: Math.floor(p.d), updatedAt: p.u }
-      : { id: v.id, name: v.name, path: filePath, group: v.group })
+      ? { ...base, progress: Math.floor(p.t), duration: Math.floor(p.d), updatedAt: p.u }
+      : base)
   }
   return out
 }

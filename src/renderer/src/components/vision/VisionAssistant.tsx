@@ -45,7 +45,7 @@ const MACRO_SCENE_BY_VIEW: Partial<Record<string, string>> = {
   ai: 'ai', settings: 'settings', overlay: 'overlay',
 }
 
-export function VisionAssistant({ activeView, onNavigate, rootRef, curatedKinds = [], onApplyLight = () => {}, model3dEnabled = false, selectedLayer = null, onUpdateLightLayer = () => {} }: {
+export function VisionAssistant({ activeView, onNavigate, rootRef, curatedKinds = [], onApplyLight = () => {}, model3dEnabled = false, selectedLayer = null, onUpdateLightLayer = () => {}, dockHidden = false }: {
   activeView: View
   onNavigate: (view: View) => void
   rootRef: React.RefObject<HTMLElement | null>
@@ -59,6 +59,9 @@ export function VisionAssistant({ activeView, onNavigate, rootRef, curatedKinds 
   selectedLayer?: EffectLayer | null
   /** R247: live parameter writes for continuous brightness adjust */
   onUpdateLightLayer?: (patch: Partial<EffectLayer>) => void
+  /** R339: the corner dock is hidden (user closed it) — no pill, and an
+   *  running assistant is switched off so the camera never runs unattended. */
+  dockHidden?: boolean
 }): JSX.Element {
   const { t } = useI18n()
   const vision = useVisionInput()
@@ -120,6 +123,11 @@ export function VisionAssistant({ activeView, onNavigate, rootRef, curatedKinds 
       return next
     })
   }, [vision])
+
+  // R339: 悬浮坞被关闭 → 若助手正开着则同步关闭（摄像头开着却无处可关）。
+  useEffect(() => {
+    if (dockHidden && assistantOn) toggle()
+  }, [dockHidden, assistantOn, toggle])
 
   // R246: wrap the apply callback so the wizard's step 4 learns a light was
   // applied through the exact same path a real apply takes (tick = counter).
@@ -270,8 +278,9 @@ export function VisionAssistant({ activeView, onNavigate, rootRef, curatedKinds 
   return (
     <>
       {/* floating toggle — R282: portal into the corner dock (auto-extending
-          translucent toolbar); state/toggle semantics unchanged */}
-      {activeView !== 'games'
+          translucent toolbar); state/toggle semantics unchanged. R339: hidden
+          while the dock is closed (re-open from System → Runtime settings). */}
+      {activeView !== 'games' && !dockHidden
         ? createPortal(
             <button
               type="button"

@@ -89,6 +89,8 @@ describe('integration: IPC channel <-> preload API', () => {
       [ipcChannels.videoSavePaths, 'videoSavePaths'],
       [ipcChannels.videoOpenFiles, 'videoOpenFiles'],
       [ipcChannels.videoOpenFolder, 'videoOpenFolder'],
+      [ipcChannels.videoRescanFolder, 'videoRescanFolder'],
+      [ipcChannels.capturesReveal, 'capturesReveal'],
       [ipcChannels.getDisplays, 'getDisplays']
     ]
 

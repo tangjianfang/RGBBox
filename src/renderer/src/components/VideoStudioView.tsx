@@ -37,6 +37,9 @@ import { usePreviewZoom } from './video/usePreviewZoom'
 import { PreviewZoomBar } from './video/PreviewZoomBar'
 import { buildPathEntries, ingestRestoredProgress, shouldOfferResume, type ProgressEntry } from './video/playlistProgress'
 import { buildPlaylistTree, countTreeItems, flattenTreeOrder, stepPlayableIndex, type PlaylistTreeNode } from './video/playlistSequence'
+import { buildPlayRecords, formatRelativeTime, type PlayRecord } from './video/playlistHistory'
+import { mergeRescannedFolder, resolveNodeDirectory } from './video/playlistRefresh'
+import { usePersistedFlag } from '../hooks/usePersistedState'
 import { describeMediaError, formatMediaFailure } from '../domain/mediaError'
 import { MiniPlayerCard } from './video/MiniPlayerCard'
 import { ENHANCE_PRESETS, type EnhancePresetId } from './video/audioEnhance'
@@ -70,6 +73,8 @@ interface VideoItem {
   /** R317d(REVIEW_2026-10-24 R-2): 主进程 stat 预检不存在（跨机死路径）——
    *  条目保留在列表，但自动恢复跳过（手动点击仍给可读错误，R168 空态）。 */
   missing?: boolean
+  /** R339: 上次起播时间（epoch ms）——播放记录按文件夹取最新一条；旧数据无字段。 */
+  lastPlayedAt?: number
 }
 
 interface VideoGroup {
@@ -232,7 +237,7 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
   /** R299: 灯墙网格尺寸(engine 消费端校验相等才吃帧)。 */
   ambientGrid?: { columns: number; rows: number }
 }): JSX.Element {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
 
   // R91.1: remember the last mode tab (camera/screen/player) across launches —
   // same pattern as rgbbox:view etc. Invalid values fall back to camera.
@@ -391,6 +396,11 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
   const [videoIsRestored, setVideoIsRestored] = useState(false)
   const videoFileInputRef = useRef<HTMLInputElement | null>(null)
   const videoFolderInputRef = useRef<HTMLInputElement | null>(null)
+  // R339: 播放记录区折叠态 / URL·字幕面板折叠态（持久化；URL 面板默认展开=现状）
+  const [historyCollapsed, setHistoryCollapsed] = usePersistedFlag('rgbbox:videoHistoryCollapsed', false)
+  const [urlPanelOpen, setUrlPanelOpen] = usePersistedFlag('rgbbox:videoUrlPanelOpen', true)
+  /** R339: 正在重扫描的文件夹节点路径（刷新按钮转圈 + 禁用）。 */
+  const [refreshingNodes, setRefreshingNodes] = useState<string[]>([])
 
   // ── R91.1: per-item playback progress (断点续播) ──────────────────────────
   // 1Hz writes go to a ref (no re-render); disk persistence rides the same
@@ -1101,6 +1111,11 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
     // R94: remember the last playlist item played — the player restores it on
     // the next launch (paused, with the R91.1 resume prompt).
     try { localStorage.setItem('rgbbox:videoLastItem', item.id) } catch { /* storage unavailable */ }
+    // R339: 起播即盖戳「上次播放」（播放记录）；R94 启动恢复（autoplay:false，
+    // 恢复 ≠ 选中）不算播放。
+    if (opts?.autoplay !== false) {
+      setVideoPlaylist(prev => prev.map(v => (v.id === item.id ? { ...v, lastPlayedAt: Date.now() } : v)))
+    }
   }, [videoPlaylist, clearPlayerSource])
 
   const removeVideoItem = useCallback((index: number) => {
@@ -1149,12 +1164,75 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
     })
   }, [])
 
+  // ── R339: 刷新文件夹 / 播放记录 ─────────────────────────────────────────────
+  /** 展开条目所在分组及其全部祖先（缺失的分组条目补「展开」，R334 upsert 语义）。 */
+  const expandGroupChain = useCallback((group: string) => {
+    const segs = group.split('/')
+    const chain = segs.map((_, i) => segs.slice(0, i + 1).join('/'))
+    setVideoGroups(prev => {
+      const next = [...prev]
+      for (const p of chain) {
+        const at = next.findIndex(g => g.name === p)
+        if (at === -1) next.push({ name: p, collapsed: false })
+        else if (next[at].collapsed) next[at] = { ...next[at], collapsed: false }
+      }
+      return next
+    })
+  }, [])
+
+  // 刷新 = 主进程按节点目录重扫描 → 按绝对路径合并（新文件追加、消失的标失效、
+  // 回来的恢复）→ 节点内序由树构建器排序，连播序列随之跟上。
+  const refreshVideoFolder = useCallback(async (node: PlaylistTreeNode) => {
+    const dir = resolveNodeDirectory(playlistRef.current, node)
+    if (!dir) { editorToast(t('video.playlist.refreshUnavailable')); return }
+    setRefreshingNodes(prev => (prev.includes(node.path) ? prev : [...prev, node.path]))
+    try {
+      const scanned = await window.rgbbox.videoRescanFolder(dir)
+      if (scanned === null) { editorToast(t('video.playlist.refreshUnavailable')); return }
+      const result = mergeRescannedFolder(
+        playlistRef.current, node.path, scanned,
+        i => `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+      )
+      if (result.newGroups.length > 0) {
+        setVideoGroups(prev => [
+          ...prev,
+          ...result.newGroups.filter(n => !prev.some(g => g.name === n)).map(n => ({ name: n, collapsed: false })),
+        ])
+      }
+      setVideoPlaylist(result.items)
+      editorToast(result.added > 0
+        ? t('video.playlist.refreshAdded').replace('{count}', String(result.added))
+        : t('video.playlist.refreshUpToDate'))
+    } catch {
+      editorToast(t('video.playlist.refreshUnavailable'))
+    } finally {
+      setRefreshingNodes(prev => prev.filter(p => p !== node.path))
+    }
+  }, [editorToast, t])
+
+  /** 播放记录回播：展开祖先 + 列表可见 + 手动点击语义起播 + 定位（R334 双 rAF）。 */
+  const jumpToRecord = useCallback((r: PlayRecord) => {
+    const item = playlistRef.current[r.index]
+    if (!item || item.id !== r.itemId) return
+    expandGroupChain(item.group)
+    setPlaylistVisible(true)
+    playVideoItem(r.index)
+    setMode('player')
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      playlistScrollRef.current
+        ?.querySelector('.audio-track-item.active')
+        ?.scrollIntoView({ block: 'center' })
+    }))
+  }, [expandGroupChain, playVideoItem, setMode])
+
   // ── R334: 播放列表树 + 播放序列导航（树形展示 / 自动连播 / 上下集共用） ──
   // 树 = 条目 group 按 '/' 切层（主进程递归扫描产出 '根/子夹' 路径）；序列 =
   // 树先序拉平（节点直接条目 → 子节点），文件夹节点播完自然接续下一个
   // 文件夹的第一个条目；missing / 无 url 条目被跳过（R317d 不阻断链）。
   const playlistTree = useMemo(() => buildPlaylistTree(videoPlaylist), [videoPlaylist])
   const playbackOrder = useMemo(() => flattenTreeOrder(playlistTree), [playlistTree])
+  // R339: 每个文件夹一条「上次播放」记录（时间倒序）
+  const playRecords = useMemo(() => buildPlayRecords(videoPlaylist), [videoPlaylist])
   const isPlayableIndex = useCallback(
     (i: number) => !!videoPlaylist[i]?.url && !videoPlaylist[i].missing,
     [videoPlaylist],
@@ -1361,6 +1439,7 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
           id: e.id, name: e.name, group: e.group,
           url: `media://local?p=${encodeURIComponent(e.path)}`,
           missing: e.exists === false, // R317d: 跨机不可达路径标记
+          ...(e.lastPlayedAt ? { lastPlayedAt: e.lastPlayedAt } : {}), // R339: 播放记录
         }))
         const groupNames = [...new Set(tracks.map(t => t.group))]
         setVideoPlaylist(prev => prev.length > 0 ? prev : tracks)
@@ -1375,31 +1454,49 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
 
   const filteredSources = sources.filter((s) => sourceFilter === 'all' || s.type === sourceFilter)
 
-  // R334: 树形播放列表渲染（递归；层级缩进按深度，折叠态按节点完整路径
-  // 存于 videoGroups）。构建器保证每个节点子树至少一个条目，无空节点分支。
+  // R334: 树形播放列表渲染（递归；折叠态按节点完整路径存于 videoGroups）。
+  // 构建器保证每个节点子树至少一个条目，无空节点分支。
+  // R339: 层次改由 DOM 嵌套表达——子级包在 .video-playlist-children 容器里
+  // （容器 margin + 左引导线），不再给行内联 paddingLeft（旧实现文件夹头与
+  // 文件行共用 depth*12，真机呈「同级」）。含正在播放条目的文件夹标 playing
+  // （刷新按钮常显 + 左侧高亮条）。
   const renderTreeNode = (node: PlaylistTreeNode, depth: number): JSX.Element => {
     const collapsed = videoGroups.find(g => g.name === node.path)?.collapsed ?? false
-    const indent = { paddingLeft: depth * 12 }
+    const refreshing = refreshingNodes.includes(node.path)
+    const playing = videoPlaylist[currentVideoIndex]
+    const containsCurrent = !!playing && (playing.group === node.path || playing.group.startsWith(`${node.path}/`))
     return (
-      <div key={node.path} className="video-playlist-node">
-        <div className="audio-group-header" style={indent} onClick={() => toggleVideoGroupCollapse(node.path)}>
+      <div
+        key={node.path}
+        className={`video-playlist-node${depth > 0 ? ' nested' : ''}${containsCurrent ? ' playing' : ''}`}
+      >
+        <div className="audio-group-header" onClick={() => toggleVideoGroupCollapse(node.path)}>
           {collapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
           <Folder size={11} />
           <span className="audio-group-name">{node.name}</span>
           <span className="audio-group-count">{countTreeItems(node)}</span>
+          <button
+            type="button"
+            className="audio-btn-icon video-playlist-refresh"
+            disabled={refreshing}
+            onClick={(e) => { e.stopPropagation(); void refreshVideoFolder(node) }}
+            title={t('video.playlist.refresh')}
+            aria-label={t('video.playlist.refresh')}
+          >
+            <RefreshCw size={11} className={refreshing ? 'video-spin' : undefined} />
+          </button>
           <button type="button" className="audio-btn-icon" onClick={(e) => { e.stopPropagation(); removeVideoGroup(node.path) }} title={t('video.playlist.removeGroup')}>
             <Trash2 size={11} />
           </button>
         </div>
         {!collapsed && (
-          <>
+          <div className="video-playlist-children">
             {node.indices.map(idx => {
               const item = videoPlaylist[idx]
               return (
                 <div
                   key={item.id}
-                  className={`audio-track-item ${idx === currentVideoIndex ? 'active' : ''}`}
-                  style={indent}
+                  className={`audio-track-item ${idx === currentVideoIndex ? 'active' : ''} ${item.missing ? 'missing' : ''}`}
                   onClick={() => { playVideoItem(idx); setMode('player') }}
                 >
                   <span className="audio-track-name">{item.name}</span>
@@ -1408,7 +1505,7 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
               )
             })}
             {node.children.map(c => renderTreeNode(c, depth + 1))}
-          </>
+          </div>
         )}
       </div>
     )
@@ -2075,6 +2172,42 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
                   <button type="button" className="video-btn video-btn-icon" onClick={handleAddVideoFiles} title={t('video.playlist.addFiles')} aria-label={t('video.playlist.addFiles')}><Plus size={13} /></button>
                   <button type="button" className="video-btn video-btn-icon" onClick={handleAddVideoFolder} title={t('video.playlist.addFolder')} aria-label={t('video.playlist.addFolder')}><FolderOpen size={13} /></button>
                 </div>
+                {playlistVisible && playRecords.length > 0 && (
+                  /* R339: 播放记录——每个文件夹一条「上次播放」，点击回播并定位 */
+                  <div className="video-play-history" data-field="video-play-history">
+                    <button
+                      type="button"
+                      className="video-panel-toggle video-play-history-toggle"
+                      onClick={() => setHistoryCollapsed(v => !v)}
+                      aria-expanded={!historyCollapsed}
+                    >
+                      {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                      <span className="video-panel-title" style={{ flex: 1, textAlign: 'left' }}>{t('video.history.title')}</span>
+                      <span style={{ fontSize: '0.625rem', opacity: 0.5 }}>{playRecords.length}</span>
+                    </button>
+                    {!historyCollapsed && (
+                      <div className="video-play-history-list">
+                        {playRecords.map(r => (
+                          <button
+                            key={r.group}
+                            type="button"
+                            className={`video-play-history-item${r.missing ? ' missing' : ''}${r.index === currentVideoIndex ? ' active' : ''}`}
+                            disabled={r.missing}
+                            onClick={() => jumpToRecord(r)}
+                            title={r.missing ? t('video.history.missing') : t('video.history.jump')}
+                          >
+                            <Folder size={11} />
+                            <span className="video-play-history-folder">{r.folder}</span>
+                            <span className="video-play-history-file">{r.name}</span>
+                            <time className="video-play-history-time" dateTime={new Date(r.at).toISOString()}>
+                              {formatRelativeTime(r.at, lang)}
+                            </time>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {playlistVisible && (
                   <div ref={playlistScrollRef} className="video-playlist-scroll">
                     {videoPlaylist.length === 0 && <p className="video-hint">{t('video.playlist.empty')}</p>}
@@ -2083,52 +2216,63 @@ export function VideoStudioView({ visible = true, onReturnToVideo, ambientFrameR
                 )}
               </section>
 
-              {/* Player URL + subtitle settings */}
+              {/* Player URL + subtitle settings — R339: 头部可折叠（状态持久化），
+                  空出的高度让给播放列表 */}
               <section className="video-panel">
-                <h3 className="video-panel-title">{t('video.player.title')}</h3>
-                <label className="video-field-label">{t('video.player.streamUrl')}</label>
-                <div className="video-row">
-                  <input
-                    className="profile-select video-url-input"
-                    type="text"
-                    inputMode="url"
-                    spellCheck={false}
-                    placeholder={t('video.player.streamPlaceholder')}
-                    value={streamUrl}
-                    onChange={(e) => setStreamUrl(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') loadStreamUrl(streamUrl) }}
-                  />
-                  <button
-                    type="button"
-                    className="video-btn video-btn-icon"
-                    onClick={() => loadStreamUrl(streamUrl)}
-                    title={t('video.player.loadUrl')}
-                    disabled={!streamUrl.trim()}
-                  >
-                    <LinkIcon size={14} />
-                  </button>
-                </div>
-                <p className="video-hint">{playerName || t('video.player.empty')}</p>
-                <p className="video-hint" style={{ opacity: 0.6 }}>{t('video.player.formats')}</p>
-                <label className="video-field-label" style={{ marginTop: 10 }}>{t('video.player.subtitle')}</label>
-                <div className="video-row">
-                  <span className="video-hint" style={{ flex: 1 }}>{subFilename || t('video.player.noSub')}</span>
-                  <button type="button" className="video-btn video-btn-icon" onClick={() => subFileInputRef.current?.click()} title={t('video.player.loadSub')} aria-label={t('video.player.loadSub')}>
-                    <FileText size={14} />
-                  </button>
-                  {subCues.length > 0 && (
-                    <button type="button" className="video-btn video-btn-icon" onClick={() => { setSubCues([]); setSubFilename('') }} title={t('video.player.subOff')} aria-label={t('video.player.subOff')}>
-                      ×
-                    </button>
-                  )}
-                </div>
+                <button type="button" className="video-panel-toggle" onClick={() => setUrlPanelOpen(v => !v)} aria-expanded={urlPanelOpen}>
+                  {urlPanelOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  <span className="video-panel-title">{t('video.player.title')}</span>
+                </button>
+                {urlPanelOpen && (
+                  <>
+                    <label className="video-field-label">{t('video.player.streamUrl')}</label>
+                    <div className="video-row">
+                      <input
+                        className="profile-select video-url-input"
+                        type="text"
+                        inputMode="url"
+                        spellCheck={false}
+                        placeholder={t('video.player.streamPlaceholder')}
+                        value={streamUrl}
+                        onChange={(e) => setStreamUrl(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') loadStreamUrl(streamUrl) }}
+                      />
+                      <button
+                        type="button"
+                        className="video-btn video-btn-icon"
+                        onClick={() => loadStreamUrl(streamUrl)}
+                        title={t('video.player.loadUrl')}
+                        disabled={!streamUrl.trim()}
+                      >
+                        <LinkIcon size={14} />
+                      </button>
+                    </div>
+                    <p className="video-hint">{playerName || t('video.player.empty')}</p>
+                    <p className="video-hint" style={{ opacity: 0.6 }}>{t('video.player.formats')}</p>
+                    <label className="video-field-label" style={{ marginTop: 10 }}>{t('video.player.subtitle')}</label>
+                    <div className="video-row">
+                      <span className="video-hint" style={{ flex: 1 }}>{subFilename || t('video.player.noSub')}</span>
+                      <button type="button" className="video-btn video-btn-icon" onClick={() => subFileInputRef.current?.click()} title={t('video.player.loadSub')} aria-label={t('video.player.loadSub')}>
+                        <FileText size={14} />
+                      </button>
+                      {subCues.length > 0 && (
+                        <button type="button" className="video-btn video-btn-icon" onClick={() => { setSubCues([]); setSubFilename('') }} title={t('video.player.subOff')} aria-label={t('video.player.subOff')}>
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
               </section>
 
-              {/* Trim / Clip */}
+              {/* Trim / Clip — R339: 标题点击等价 scissors 开关（与其余面板同一折叠手感） */}
               {mediaLoaded && (
                 <section className="video-panel">
                   <div className="video-row">
-                    <h3 className="video-panel-title" style={{ flex: 1 }}>{t('video.trim.title')}</h3>
+                    <button type="button" className="video-panel-toggle" onClick={() => setTrimMode(v => !v)} aria-expanded={trimMode}>
+                      {trimMode ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      <span className="video-panel-title" style={{ textAlign: 'left' }}>{t('video.trim.title')}</span>
+                    </button>
                     <button
                       type="button"
                       className={`video-btn video-btn-icon ${trimMode ? 'active' : ''}`}

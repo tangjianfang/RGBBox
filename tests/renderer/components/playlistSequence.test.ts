@@ -66,6 +66,23 @@ describe('renderer/components/playlistSequence (R334)', () => {
     expect(order).toEqual([2, 1, 0])
   })
 
+  // R339: 刷新文件夹 / 「+ 添加文件」追加的条目落到列表尾部——节点内按名称排序
+  // 后显示序 = 连播序，不再依赖数组顺序。
+  it('R339: items inside a node are sorted numerically by name regardless of list order', () => {
+    const mk = (id: string, name: string, group = 'Show') => ({ id, name, group, url: `media://local?p=${id}` })
+    const items = [mk('a', 'ep10.mp4'), mk('b', 'ep9.mp4'), mk('c', 'ep100.mp4'), mk('d', 'ep2.mp4'), mk('e', 'z.mp4', 'Other')]
+    const order = flattenTreeOrder(buildPlaylistTree(items))
+    // Other < Show；Show 内 ep2 < ep9 < ep10 < ep100（数字感知），与插入序无关
+    expect(order).toEqual([4, 3, 1, 0, 2])
+    const show = buildPlaylistTree(items).find(n => n.name === 'Show')!
+    expect(show.indices).toEqual([3, 1, 0, 2])
+  })
+
+  it('R339: same-name items keep list order (stable sort)', () => {
+    const items = itemsOf(['G', 'G', 'G']).map(v => ({ ...v, name: 'same.mp4' }))
+    expect(buildPlaylistTree(items)[0].indices).toEqual([0, 1, 2])
+  })
+
   it('stepPlayableIndex: walks the order in both directions and returns -1 at the ends', () => {
     const order = [0, 1, 2, 3]
     expect(stepPlayableIndex(order, 1, 1, () => true)).toBe(2)

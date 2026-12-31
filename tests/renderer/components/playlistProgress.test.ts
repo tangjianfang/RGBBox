@@ -30,6 +30,15 @@ describe('video/playlistProgress (R91.1)', () => {
     expect(out2.find(e => e.id === 'a')!.progress).toBeUndefined()
   })
 
+  it('R339: lastPlayedAt rides along (with or without progress) and is omitted when never played', () => {
+    const one = (extra: object) => buildPathEntries([{ id: 'x', name: 'x.mp4', url: 'media://local?p=C%3A%5Cv%5Cx.mp4', group: 'G', ...extra }], {})[0]
+    expect(one({ lastPlayedAt: 1726000000000 }).lastPlayedAt).toBe(1726000000000)
+    expect('lastPlayedAt' in one({})).toBe(false)
+    expect(one({ lastPlayedAt: 5 })).toMatchObject({ lastPlayedAt: 5 })
+    const both = buildPathEntries([{ id: 'x', name: 'x.mp4', url: 'media://local?p=C%3A%5Cv%5Cx.mp4', group: 'G', lastPlayedAt: 5 }], { x: { t: 10, d: 100, u: 1 } })[0]
+    expect(both).toMatchObject({ progress: 10, lastPlayedAt: 5 })
+  })
+
   it('shouldOfferResume: >30s in and >60s from the end', () => {
     expect(shouldOfferResume(undefined)).toBe(false)
     expect(shouldOfferResume({ t: 10, d: 100, u: 0 })).toBe(false) // barely started

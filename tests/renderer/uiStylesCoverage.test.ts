@@ -51,6 +51,16 @@ const REQUIRED_CLASSES: Record<string, string[]> = {
   'components/VideoStudioView R336 episode banner': [
     'video-player-episode-banner', 'video-player-episode-banner-text',
   ],
+  // R339: nested-tree children wrapper + refresh spinner, playback-history block,
+  // filmstrip second-row actions (reveal/copy), corner-dock close button.
+  'components R339 player experience batch (tree hierarchy / history / filmstrip / dock)': [
+    'video-playlist-children', 'video-playlist-refresh', 'video-spin',
+    'video-play-history', 'video-play-history-toggle', 'video-play-history-list',
+    'video-play-history-item', 'video-play-history-folder', 'video-play-history-file',
+    'video-play-history-time',
+    'video-filmstrip-reveal', 'video-filmstrip-copy',
+    'corner-dock-close',
+  ],
 }
 
 describe('ui styles coverage guard (R319)', () => {

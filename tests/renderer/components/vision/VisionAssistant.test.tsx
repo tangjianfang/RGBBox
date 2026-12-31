@@ -219,4 +219,22 @@ describe('renderer/components/vision/VisionAssistant (R142-E4b)', () => {
     })
     await waitFor(() => expect(container.querySelector('.vision-radial')).toBeTruthy())
   })
+
+  // R339: 悬浮坞被关闭（系统设置 / 坞上「×」）→ 不再投递 pill；助手正开着则
+  // 同步关闭——摄像头开着却无处可关是不可接受的。
+  it('R339: dockHidden drops the pill and switches a running assistant off', async () => {
+    localStorage.setItem('rgbbox:visionAssistant', '1') // 开机即开
+    const root = document.createElement('main')
+    document.body.appendChild(root)
+    const rootRef = { current: root } as React.RefObject<HTMLElement | null>
+    const { rerender } = render(<VisionAssistant activeView="dashboard" onNavigate={onNavigate} rootRef={rootRef} />)
+    expect(document.querySelector('.vision-assistant-pill')).toBeTruthy()
+    rerender(<VisionAssistant activeView="dashboard" onNavigate={onNavigate} rootRef={rootRef} dockHidden />)
+    await waitFor(() => expect(localStorage.getItem('rgbbox:visionAssistant')).toBe('0'))
+    expect(document.querySelector('.vision-assistant-pill')).toBeNull()
+    // 重新打开坞 → pill 回来，但助手保持关闭（不自动重启摄像头）
+    rerender(<VisionAssistant activeView="dashboard" onNavigate={onNavigate} rootRef={rootRef} dockHidden={false} />)
+    expect(document.querySelector('.vision-assistant-pill')).toBeTruthy()
+    expect(localStorage.getItem('rgbbox:visionAssistant')).toBe('0')
+  })
 })

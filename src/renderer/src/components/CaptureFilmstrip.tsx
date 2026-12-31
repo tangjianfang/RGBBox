@@ -3,11 +3,11 @@
  * 横向滚动缩略图带，最大宽度=视觉窗口（外层布局负责限宽）；超出后：
  * 细样式横向滚动条 + 两端「上一张/下一张」‹ › 按钮（平滑滚一位，到头隐藏）
  * + 滚轮纵向转横向滑动。R170: 顶部紧凑头行——「截图预览 (N)」+ 清空全部 +
- * 折叠/展开开关（折叠状态由父层持久化）。哑组件——数据加载与 IPC 由
- * VideoStudioView 负责。
+ * 折叠/展开开关（折叠状态由父层持久化）。R339: 缩略图悬停动作增加「打开所在
+ * 文件夹」「复制」。哑组件——数据加载与 IPC 由父层（ImageStudioView）负责。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Copy, FolderOpen, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useI18n } from '../i18n'
 import type { CaptureEntry } from '../../../shared/types'
 import type { JSX } from 'react'
@@ -38,9 +38,13 @@ export interface CaptureFilmstripProps {
   onToggleCollapsed: () => void
   /** R170: delete every capture (parent confirms before calling IPC). */
   onClearAll: () => void
+  /** R339: show the capture's file in the OS file manager. */
+  onReveal: (id: string) => void
+  /** R339: copy the capture image to the clipboard. */
+  onCopy: (id: string) => void
 }
 
-export function CaptureFilmstrip({ items, onEdit, onDelete, onImport, collapsed, onToggleCollapsed, onClearAll }: CaptureFilmstripProps): JSX.Element | null {
+export function CaptureFilmstrip({ items, onEdit, onDelete, onImport, collapsed, onToggleCollapsed, onClearAll, onReveal, onCopy }: CaptureFilmstripProps): JSX.Element | null {
   const { t } = useI18n()
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const [canNav, setCanNav] = useState({ left: false, right: false })
@@ -133,6 +137,24 @@ export function CaptureFilmstrip({ items, onEdit, onDelete, onImport, collapsed,
                   onClick={() => onDelete(it.id)}
                 >
                   <X size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="video-filmstrip-act video-filmstrip-reveal"
+                  title={t('video.filmstrip.reveal')}
+                  aria-label={t('video.filmstrip.reveal')}
+                  onClick={() => onReveal(it.id)}
+                >
+                  <FolderOpen size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="video-filmstrip-act video-filmstrip-copy"
+                  title={t('video.filmstrip.copy')}
+                  aria-label={t('video.filmstrip.copy')}
+                  onClick={() => onCopy(it.id)}
+                >
+                  <Copy size={12} />
                 </button>
               </div>
             ))}

@@ -133,6 +133,9 @@ export function App(): JSX.Element {
   const [audioVisited, setAudioVisited] = useState<boolean>(() => activeView === 'audio')
   useEffect(() => { if (activeView === 'audio') setAudioVisited(true) }, [activeView])
   const [allEffectsOpen, setAllEffectsOpen] = usePersistedFlag('rgbbox:allEffectsOpen', false)
+  // R339: 右下角悬浮坞（AI 听音 / 手势助手 pill）可关闭——「×」隐藏，系统设置
+  // 「运行」组的开关重新打开；持久化。
+  const [cornerDockHidden, setCornerDockHidden] = usePersistedFlag('rgbbox:cornerDockHidden', false)
   // R304: advancedControlsOpen 持久化标志随「高级」抽屉退役——感觉台的
   // 「专家参数」标签是即时切换，无需持久化（localStorage 残键无害）。
   const [audioEnabled, setAudioEnabled] = usePersistedFlag('rgbbox:audio', false)
@@ -636,6 +639,8 @@ export function App(): JSX.Element {
             onPowerSaveBlock={(v) => { window.rgbbox.setPowerSaveBlock(v).then(settingsMirror.setPowerSaveBlock) }}
             autoLaunch={settingsMirror.autoLaunch}
             onAutoLaunch={(v) => { window.rgbbox.setAutoLaunch(v).then(settingsMirror.setAutoLaunch) }}
+            cornerDockHidden={cornerDockHidden}
+            onCornerDockHidden={setCornerDockHidden}
             screensaverEnabled={settingsMirror.screensaverEnabled}
             screensaverMinutes={settingsMirror.screensaverMinutes}
             onScreensaver={settingsMirror.applyScreensaverSettings}
@@ -782,7 +787,7 @@ export function App(): JSX.Element {
         {audioVisited && (
         <div className="audio-view-wrapper" style={{ display: activeView === 'audio' ? undefined : 'none' }}>
           <Suspense fallback={null}><AudioStudioView visible={activeView === 'audio'} /></Suspense>
-          {activeView === 'audio' && <AiListenOverlay />}
+          {activeView === 'audio' && !cornerDockHidden && <AiListenOverlay />}
         </div>
         )}
 
@@ -793,7 +798,7 @@ export function App(): JSX.Element {
         {videoVisited && (
           <div className="video-view-anchor" style={{ display: activeView === 'video' ? undefined : 'none' }}>
             <Suspense fallback={null}><VideoStudioView visible={activeView === 'video'} onReturnToVideo={() => setActiveView('video')} ambientFrameRef={videoAmbientFrameRef} ambientGrid={profile ? { columns: profile.sampling.columns, rows: profile.sampling.rows } : undefined} /></Suspense>
-            {activeView === 'video' && <AiListenOverlay />}
+            {activeView === 'video' && !cornerDockHidden && <AiListenOverlay />}
           </div>
         )}
 
@@ -833,8 +838,21 @@ export function App(): JSX.Element {
       {/* R229: 手势控灯 — the light ring applies an effect WITHOUT switching
           views (unlike the library click): swapping the room's light must
           never steal the screen you're working on. */}
-      {/* R282: 右下角悬浮坞——按钮 portal 入驻,个数自动扩展(半透明,hover 提亮) */}
-      <div className="corner-dock" data-field="corner-dock" />
+      {/* R282: 右下角悬浮坞——按钮 portal 入驻,个数自动扩展(半透明,hover 提亮)
+          R339: 「×」关闭钮（hover 显示）——隐藏坞，从系统设置重新打开 */}
+      <div className="corner-dock" data-field="corner-dock">
+        {!cornerDockHidden && (
+          <button
+            type="button"
+            className="corner-dock-close"
+            onClick={() => setCornerDockHidden(true)}
+            aria-label={t('settings.dock.off')}
+            title={t('settings.dock.off')}
+          >
+            ×
+          </button>
+        )}
+      </div>
       <VisionAssistant
         activeView={activeView}
         onNavigate={setActiveView}
@@ -848,6 +866,7 @@ export function App(): JSX.Element {
         model3dEnabled={MODEL3D_VIEW_ENABLED}
         selectedLayer={selectedLayer}
         onUpdateLightLayer={updateSelectedLayer}
+        dockHidden={cornerDockHidden}
       />
     </main>
     </>
